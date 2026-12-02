@@ -137,7 +137,7 @@ REPORT2_INPUT_STOCKS = [
     "SHOP",
     "SKHY",
     "SMCI",
-    "SMR",
+    "STX",
     "SMTC",
     "SNDK",
     "SNOW",
