@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 
 import alpaca_options_report as report_module
 from alpaca_options_report import OPTIONS_REPORT_STOCKS, build_report
+from report_checkpoints import private_blob_checkpoints
 
 
 GITHUB_API_BASE = "https://api.github.com"
@@ -615,6 +616,10 @@ class handler(BaseHTTPRequestHandler):
         try:
             log_progress("select_expiration")
             expiration_override = expiration_override_for_today(today)
+            checkpoints = None if force_refresh else private_blob_checkpoints(
+                today, phase, expiration_override or report_module.fridays_from(today, 1)[0],
+                (report_module.ExcludedTickerRow, report_module.OptionRow, report_module.PmccRow),
+            )
             markdown_report, html_report, snapshot = build_report(
                 api_key=api_key,
                 api_secret=api_secret,
@@ -627,6 +632,7 @@ class handler(BaseHTTPRequestHandler):
                 include_cash_secured_put_extras=supplemental_cash_puts,
                 supplemental_cash_puts_only=supplemental_cash_puts,
                 progress=log_progress,
+                checkpoints=checkpoints,
             )
             log_progress("finalize_snapshot")
             if supplemental_cash_puts:

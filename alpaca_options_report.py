@@ -15,6 +15,8 @@ from datetime import date, datetime, timedelta, timezone
 from html import escape
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
+from report_checkpoints import BatchCheckpoints
+
 
 REPORT2_INPUT_STOCKS = [
     "AAOI",
@@ -2135,6 +2137,7 @@ def build_report(
     include_cash_secured_put_extras: bool = True,
     supplemental_cash_puts_only: bool = False,
     progress: Optional[Callable[[str], None]] = None,
+    checkpoints: Optional[BatchCheckpoints] = None,
 ) -> Tuple[str, str, Dict[str, object]]:
     today = date.today()
     start = today - timedelta(days=400)
@@ -2306,42 +2309,43 @@ def build_report(
                 "excluded_row": ExcludedTickerRow(symbol, latest_prices.get(symbol), earnings_date, "N/A", None, None),
             }
 
+    def run_symbol_batch(stage, index, batch, worker, worker_limit):
+        def compute():
+            with concurrent.futures.ThreadPoolExecutor(
+                max_workers=min(len(batch), worker_limit) or 1
+            ) as executor:
+                return list(executor.map(worker, batch))
+
+        return checkpoints.run(stage, index, batch, compute) if checkpoints else compute()
+
     if progress:
         progress("earnings_and_trend")
     for batch_index, symbol_batch in enumerate(batched_symbols(symbols)):
-        max_workers = min(len(symbol_batch), 8) or 1
-        with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
-            futures = [executor.submit(preprocess_symbol, symbol) for symbol in symbol_batch]
-            for future in concurrent.futures.as_completed(futures):
-                result = future.result()
-                symbol = str(result["symbol"])
-                status = result["status"]
-                if status == "active":
-                    pct_otm_by_symbol[symbol] = float(result["pct_otm"])
-                    high_52w_by_symbol[symbol] = float(result["high_52w"])
-                    trend_by_symbol[symbol] = str(result["trend"])
-                    active_symbols.append(symbol)
-                else:
-                    skipped.append(str(result["skip_message"]))
-                    excluded_rows.append(result["excluded_row"])
+        for result in run_symbol_batch("preprocess_core", batch_index, symbol_batch, preprocess_symbol, 8):
+            symbol = str(result["symbol"])
+            status = result["status"]
+            if status == "active":
+                pct_otm_by_symbol[symbol] = float(result["pct_otm"])
+                high_52w_by_symbol[symbol] = float(result["high_52w"])
+                trend_by_symbol[symbol] = str(result["trend"])
+                active_symbols.append(symbol)
+            else:
+                skipped.append(str(result["skip_message"]))
+                excluded_rows.append(result["excluded_row"])
         if batch_pause_seconds > 0 and batch_index < len(batched_symbols(symbols)) - 1:
             time.sleep(batch_pause_seconds)
 
     cash_secured_put_extra_active_symbols: List[str] = []
     extra_batches = batched_symbols(cash_secured_put_extra_scan)
     for batch_index, symbol_batch in enumerate(extra_batches):
-        max_workers = min(len(symbol_batch), 8) or 1
-        with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
-            futures = [executor.submit(preprocess_symbol, symbol) for symbol in symbol_batch]
-            for future in concurrent.futures.as_completed(futures):
-                result = future.result()
-                if result["status"] != "active":
-                    continue
-                symbol = str(result["symbol"])
-                pct_otm_by_symbol[symbol] = float(result["pct_otm"])
-                high_52w_by_symbol[symbol] = float(result["high_52w"])
-                trend_by_symbol[symbol] = str(result["trend"])
-                cash_secured_put_extra_active_symbols.append(symbol)
+        for result in run_symbol_batch("preprocess_extra", batch_index, symbol_batch, preprocess_symbol, 8):
+            if result["status"] != "active":
+                continue
+            symbol = str(result["symbol"])
+            pct_otm_by_symbol[symbol] = float(result["pct_otm"])
+            high_52w_by_symbol[symbol] = float(result["high_52w"])
+            trend_by_symbol[symbol] = str(result["trend"])
+            cash_secured_put_extra_active_symbols.append(symbol)
         if batch_pause_seconds > 0 and batch_index < len(extra_batches) - 1:
             time.sleep(batch_pause_seconds)
     save_earnings_cache(earnings_cache)
@@ -2411,22 +2415,18 @@ def build_report(
         progress("option_chains")
     active_batches = batched_symbols(active_symbols)
     for batch_index, symbol_batch in enumerate(active_batches):
-        max_workers = min(len(symbol_batch), 8) or 1
-        with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
-            futures = [executor.submit(build_active_symbol, symbol) for symbol in symbol_batch]
-            for future in concurrent.futures.as_completed(futures):
-                result = future.result()
-                if result["status"] == "ok":
-                    symbol = str(result["symbol"])
-                    covered_calls.append(result["covered_call"])
-                    covered_call_expirations[symbol] = result["covered_call_expiration"]
-                    if result["cash_secured_put"] is not None and result["cash_secured_put_expiration"] is not None:
-                        cash_secured_puts.append(result["cash_secured_put"])
-                        cash_secured_put_expirations[symbol] = result["cash_secured_put_expiration"]
-                    final_symbols.append(symbol)
-                else:
-                    skipped.append(str(result["skip_message"]))
-                    excluded_rows.append(result["excluded_row"])
+        for result in run_symbol_batch("core_chains", batch_index, symbol_batch, build_active_symbol, 8):
+            if result["status"] == "ok":
+                symbol = str(result["symbol"])
+                covered_calls.append(result["covered_call"])
+                covered_call_expirations[symbol] = result["covered_call_expiration"]
+                if result["cash_secured_put"] is not None and result["cash_secured_put_expiration"] is not None:
+                    cash_secured_puts.append(result["cash_secured_put"])
+                    cash_secured_put_expirations[symbol] = result["cash_secured_put_expiration"]
+                final_symbols.append(symbol)
+            else:
+                skipped.append(str(result["skip_message"]))
+                excluded_rows.append(result["excluded_row"])
         if batch_pause_seconds > 0 and batch_index < len(active_batches) - 1:
             time.sleep(batch_pause_seconds)
 
@@ -2449,16 +2449,12 @@ def build_report(
 
     extra_put_batches = batched_symbols(cash_secured_put_extra_active_symbols)
     for batch_index, symbol_batch in enumerate(extra_put_batches):
-        max_workers = min(len(symbol_batch), 8) or 1
-        with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
-            futures = [executor.submit(build_cash_secured_put_only_symbol, symbol) for symbol in symbol_batch]
-            for future in concurrent.futures.as_completed(futures):
-                result = future.result()
-                if result is None:
-                    continue
-                symbol, row, row_expiration = result
-                cash_secured_puts.append(row)
-                cash_secured_put_expirations[symbol] = row_expiration
+        for result in run_symbol_batch("extra_puts", batch_index, symbol_batch, build_cash_secured_put_only_symbol, 8):
+            if result is None:
+                continue
+            symbol, row, row_expiration = result
+            cash_secured_puts.append(row)
+            cash_secured_put_expirations[symbol] = row_expiration
         if batch_pause_seconds > 0 and batch_index < len(extra_put_batches) - 1:
             time.sleep(batch_pause_seconds)
 
@@ -2546,13 +2542,9 @@ def build_report(
 
     pmcc_batches = batched_symbols(preliminary_pmcc_symbols)
     for batch_index, symbol_batch in enumerate(pmcc_batches):
-        max_workers = min(len(symbol_batch), 4) or 1
-        with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
-            futures = [executor.submit(build_pmcc_symbol, symbol) for symbol in symbol_batch]
-            for future in concurrent.futures.as_completed(futures):
-                row = future.result()
-                if row is not None:
-                    pmcc_rows.append(row)
+        for row in run_symbol_batch("pmcc", batch_index, symbol_batch, build_pmcc_symbol, 4):
+            if row is not None:
+                pmcc_rows.append(row)
         if len(pmcc_rows) >= 10:
             break
         if batch_pause_seconds > 0 and batch_index < len(pmcc_batches) - 1:
@@ -2650,6 +2642,11 @@ def build_report(
 
     if progress:
         progress("render_report")
+    if checkpoints and checkpoints.reused:
+        warnings.append(
+            f"Resumed {checkpoints.reused} completed batches from an earlier run today. "
+            "Quotes from those batches may be older than the report refresh time."
+        )
     generated_dt = datetime.now()
     generated_at = generated_dt.strftime("%Y-%m-%d %H:%M:%S")
     report_date_label = f"{generated_dt.month}/{generated_dt.day}"
