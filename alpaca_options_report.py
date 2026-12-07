@@ -13,7 +13,7 @@ import urllib.request
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from html import escape
-from typing import Dict, Iterable, List, Optional, Tuple
+from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
 
 REPORT2_INPUT_STOCKS = [
@@ -2134,6 +2134,7 @@ def build_report(
     enforce_min_price_filter: bool = False,
     include_cash_secured_put_extras: bool = True,
     supplemental_cash_puts_only: bool = False,
+    progress: Optional[Callable[[str], None]] = None,
 ) -> Tuple[str, str, Dict[str, object]]:
     today = date.today()
     start = today - timedelta(days=400)
@@ -2141,6 +2142,8 @@ def build_report(
     report_start = monday_of_week(report_expiration)
     cash_secured_put_extra_scan = cash_secured_put_extra_symbols(symbols) if include_cash_secured_put_extras else []
     all_scan_symbols = dedupe_keep_order(symbols + cash_secured_put_extra_scan)
+    if progress:
+        progress("initial_prices")
     latest_prices = get_latest_prices(all_scan_symbols, api_key, api_secret)
     missing_credit_symbols = [] if supplemental_cash_puts_only else [symbol for symbol in CREDIT_SPREAD_SYMBOLS if symbol not in latest_prices]
     if missing_credit_symbols:
@@ -2303,6 +2306,8 @@ def build_report(
                 "excluded_row": ExcludedTickerRow(symbol, latest_prices.get(symbol), earnings_date, "N/A", None, None),
             }
 
+    if progress:
+        progress("earnings_and_trend")
     for batch_index, symbol_batch in enumerate(batched_symbols(symbols)):
         max_workers = min(len(symbol_batch), 8) or 1
         with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
@@ -2341,6 +2346,8 @@ def build_report(
             time.sleep(batch_pause_seconds)
     save_earnings_cache(earnings_cache)
 
+    if progress:
+        progress("refresh_prices")
     portfolio_tickers = [] if supplemental_cash_puts_only else load_my_portfolio_tickers()
     supporting_symbols = [] if supplemental_cash_puts_only else CREDIT_SPREAD_SYMBOLS + portfolio_tickers
     pricing_symbols = dedupe_keep_order(all_scan_symbols + supporting_symbols)
@@ -2400,6 +2407,8 @@ def build_report(
             "cash_secured_put_expiration": cash_secured_put_expiration,
         }
 
+    if progress:
+        progress("option_chains")
     active_batches = batched_symbols(active_symbols)
     for batch_index, symbol_batch in enumerate(active_batches):
         max_workers = min(len(symbol_batch), 8) or 1
@@ -2639,6 +2648,8 @@ def build_report(
     cash_secured_put_label = display_expiration(expiration_override or min(cash_secured_put_expirations.values())) if cash_secured_put_expirations else "N/A"
     portfolio_label = display_expiration(expiration_override or min(portfolio_expirations.values())) if portfolio_expirations else "N/A"
 
+    if progress:
+        progress("render_report")
     generated_dt = datetime.now()
     generated_at = generated_dt.strftime("%Y-%m-%d %H:%M:%S")
     report_date_label = f"{generated_dt.month}/{generated_dt.day}"

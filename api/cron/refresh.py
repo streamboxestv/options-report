@@ -2,6 +2,7 @@ import base64
 import json
 import os
 import re
+import time
 import urllib.error
 import urllib.request
 from datetime import date, datetime, timedelta
@@ -593,7 +594,26 @@ class handler(BaseHTTPRequestHandler):
                 # A failed freshness check must not block the scheduled retry.
                 pass
 
+        phase = "cash_put_supplement" if supplemental_cash_puts else "core"
+        started = last_stage_started = time.monotonic()
+        stage = "setup"
+
+        def log_progress(next_stage: str) -> None:
+            nonlocal last_stage_started, stage
+            now = time.monotonic()
+            print(json.dumps({
+                "event": "options_report_progress",
+                "date": today.isoformat(),
+                "phase": phase,
+                "previous_stage": stage,
+                "previous_stage_seconds": round(now - last_stage_started, 2),
+                "stage": next_stage,
+                "elapsed_seconds": round(now - started, 2),
+            }), flush=True)
+            stage, last_stage_started = next_stage, now
+
         try:
+            log_progress("select_expiration")
             expiration_override = expiration_override_for_today(today)
             markdown_report, html_report, snapshot = build_report(
                 api_key=api_key,
@@ -606,7 +626,9 @@ class handler(BaseHTTPRequestHandler):
                 enforce_min_price_filter=True,
                 include_cash_secured_put_extras=supplemental_cash_puts,
                 supplemental_cash_puts_only=supplemental_cash_puts,
+                progress=log_progress,
             )
+            log_progress("finalize_snapshot")
             if supplemental_cash_puts:
                 if current_snapshot is None:
                     raise RuntimeError("Cannot merge cash-put supplement without today's core report.")
@@ -620,6 +642,7 @@ class handler(BaseHTTPRequestHandler):
                 include_all_earnings_skips(snapshot)
                 add_my_portfolio_puts(snapshot, api_key, api_secret, expiration_override)
 
+            log_progress("read_report_history")
             latest_sha, _ = fetch_repo_file(repository, LATEST_REPORT_PATH, branch, github_token)
             history_sha, history_text = fetch_repo_file(repository, REPORT_HISTORY_PATH, branch, github_token)
             history_backup_sha, history_backup_text = fetch_repo_file(repository, REPORT_HISTORY_BACKUP_PATH, branch, github_token)
@@ -636,6 +659,7 @@ class handler(BaseHTTPRequestHandler):
 
             report_date = str(snapshot.get("reportDate") or "")
             expiration = str(snapshot.get("expiration") or "")
+            log_progress("publish")
             update_repo_file(
                 repository,
                 branch,
@@ -673,7 +697,9 @@ class handler(BaseHTTPRequestHandler):
                     github_token,
                     f"Refresh options report markdown for {report_date}",
                 )
+            log_progress("complete")
         except Exception as exc:
+            log_progress("failed")
             json_response(self, 500, {"error": str(exc)})
             return
 
