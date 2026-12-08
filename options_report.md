@@ -1,87 +1,96 @@
-# Options Report - 12/4
+# Options Report - 12/8
 
-## My Portfolio Report - Expiration 12/4
+## My Portfolio Report - Expiration 12/11
 
-| Ticker    | Price   | Avg Weekly Move % | Covered Call Strike | Premium    |
-| --------- | ------: | ----------------: | ------------------: | ---------: |
-| ANET      | $193.92 |            11.70% |             $217.50 |     $10.00 |
-| NVDA      | $137.16 |             8.67% |             $149.00 |      $7.00 |
-| MU        | $715.05 |            15.51% |             $825.00 |      $6.00 |
-| VRT       | $189.74 |            13.83% |             $215.00 |      $4.00 |
-| AVGO      | $314.50 |             9.87% |             $345.00 |      $3.00 |
-| MSTR      |  $66.44 |            16.62% |              $77.00 |      $3.00 |
-| AMD       | $443.50 |            13.89% |             $505.00 |      $2.00 |
-| CRWD      | $267.72 |            12.00% |             $300.00 |      $1.00 |
-| HOOD      |  $70.13 |            14.10% |              $80.00 |      $1.00 |
-| SPCX      | $131.85 |            14.10% |             $150.00 |      $1.00 |
-| PLTR      | $178.34 |            11.66% |             $200.00 |      $1.00 |
-| NBIS      | $100.86 |            21.55% |             $123.00 |      $1.00 |
-| BE        | $211.88 |            22.21% |             $260.00 |      $1.00 |
-| LITE      | $573.32 |            20.45% |             $690.00 |      $1.00 |
-| **Total** |         |                   |                     | **$42.00** |
+| Ticker    | Price   | Avg Weekly Move % | Covered Call Strike | Premium       |
+| --------- | ------: | ----------------: | ------------------: | ------------: |
+| AVGO      | $306.09 |             9.64% |             $335.00 |       $611.00 |
+| MU        | $659.11 |            15.41% |             $760.00 |       $219.00 |
+| AMD       | $415.56 |            13.82% |             $472.50 |       $182.00 |
+| NVDA      | $128.92 |             8.61% |             $140.00 |       $132.00 |
+| CRWD      | $261.65 |            12.06% |             $292.50 |        $84.00 |
+| LITE      | $548.18 |            20.24% |             $660.00 |        $70.00 |
+| MSTR      |  $61.28 |            16.54% |              $71.00 |        $62.00 |
+| ANET      | $194.51 |            11.63% |             $217.50 |        $54.00 |
+| NBIS      |  $89.88 |            21.42% |             $109.00 |        $53.00 |
+| BE        | $182.20 |            21.88% |             $222.50 |        $49.00 |
+| VRT       | $171.43 |            13.63% |             $195.00 |        $45.00 |
+| HOOD      |  $67.33 |            13.84% |              $77.00 |        $21.00 |
+| PLTR      | $183.44 |            11.66% |             $205.00 |        $20.00 |
+| SPCX      | $130.88 |            13.74% |             $149.00 |        $12.00 |
+| **Total** |         |                   |                     | **$1,614.00** |
 
-## Covered Calls - Expiration 12/4
+## Covered Calls - Expiration 12/11
+
+| Ticker | Price   | Trend | Avg Weekly Move % | OTM Strike | Premium   | ROI % |
+| ------ | ------: | ----- | ----------------: | ---------: | --------: | ----: |
+| TER    | $220.32 | Sell  |            14.51% |    $252.50 | $1,453.00 | 6.59% |
+| RIVN   |  $11.63 | Sell  |            12.36% |     $13.00 |    $20.00 | 1.72% |
+| RBRK   | $118.42 | Buy   |            13.16% |    $134.00 |   $160.00 | 1.35% |
+| RBRK   | $118.42 | Buy   |            13.16% |    $134.00 |   $160.00 | 1.35% |
+| W      |  $92.73 | Sell  |            12.29% |    $104.00 |   $118.00 | 1.27% |
+| CIFR   |   $6.45 | Buy   |            23.05% |      $8.00 |     $8.00 | 1.24% |
+| RBLX   |  $66.67 | Buy   |            13.74% |     $70.00 |    $80.00 | 1.20% |
+| IREN   |  $12.86 | Buy   |            21.64% |     $15.50 |    $13.00 | 1.01% |
+| NVDA   | $131.09 | Sell  |             8.61% |    $142.00 |   $132.00 | 1.01% |
+
+## Cash Secured Puts - Expiration 12/11
 
 | Ticker | Price   | Trend | Avg Weekly Move % | OTM Strike | Premium | ROI % |
 | ------ | ------: | ----- | ----------------: | ---------: | ------: | ----: |
-| FSLY   |  $18.59 | Buy   |            20.28% |     $22.50 |  $52.00 | 2.80% |
-| CLS    | $204.26 | Sell  |            16.20% |    $237.50 | $265.00 | 1.30% |
-| DUOL   | $166.59 | Buy   |            12.38% |    $187.50 | $167.00 | 1.00% |
-
-## Cash Secured Puts - Expiration 12/4
-
-
-| Ticker                                                  | Price | Trend | Avg Weekly Move % | OTM Strike | Premium | ROI % |
-| ------------------------------------------------------- | ----: | ----- | ----------------: | ---------: | ------: | ----: |
-| No cash secured puts met the 0.40% ROI threshold today. |   N/A | N/A   |               N/A |        N/A |     N/A |   N/A |
+| MSTR   |  $62.11 | Sell  |            16.54% |     $51.00 |  $58.00 | 0.93% |
+| NVDA   | $131.09 | Sell  |             8.61% |    $119.00 | $113.00 | 0.86% |
+| IREN   |  $12.86 | Buy   |            21.64% |     $10.00 |   $8.00 | 0.62% |
+| SMCI   |  $22.14 | Sell  |            17.55% |     $18.00 |  $13.00 | 0.59% |
+| AMAT   | $316.24 | Buy   |            11.98% |    $277.50 | $167.00 | 0.53% |
+| LRCX   | $187.66 | Sell  |            13.30% |    $162.50 |  $93.00 | 0.50% |
+| TSM    | $341.10 | Sell  |             8.17% |    $312.50 | $162.00 | 0.47% |
+| RIVN   |  $11.63 | Sell  |            12.36% |     $10.00 |   $5.00 | 0.43% |
+| AMD    | $420.21 | Sell  |            13.82% |    $360.00 | $177.00 | 0.42% |
+| IONQ   |  $31.21 | Buy   |            18.97% |     $25.00 |  $13.00 | 0.42% |
 
 ## Credit Spread Candidates
 
 | Ticker | Strategy  | Expiration | Short Strike (Sell) | Long Strike (Buy) | Credit  | Max Loss | Max ROI | Status                                     |
 | ------ | --------- | :--------: | ------------------- | ----------------- | ------: | -------: | ------: | ------------------------------------------ |
-| TSLA   | Bull Put  | 12/31/2026 | $380.00 Put         | $370.00 Put       | $185.00 |  $815.00 |  22.70% | Qualified                                  |
-| AAPL   | Bear Call | 12/31/2026 | $365.00 Call        | $370.00 Call      |  $79.00 |  $421.00 |  18.76% | Qualified                                  |
-| SPY    | Bull Put  | 12/31/2026 | $706.00 Put         | $700.00 Put       |  $94.00 |  $506.00 |  18.58% | Qualified                                  |
-| QQQ    | Bull Put  | 12/31/2026 | $615.00 Put         | $610.00 Put       |  $76.00 |  $424.00 |  17.92% | Qualified                                  |
-| GOOGL  | Bull Put  | 12/31/2026 | $270.00 Put         | $260.00 Put       | $151.00 |  $849.00 |  17.79% | Qualified                                  |
-| NVDA   | No Trade  |    N/A     | N/A                 | N/A               |     N/A |      N/A |     N/A | No Trade - No Bear Call Meets Credit/Delta |
-| MSFT   | No Trade  |    N/A     | N/A                 | N/A               |     N/A |      N/A |     N/A | No Trade - No Bear Call Meets Credit/Delta |
+| SPY    | Bear Call |  1/8/2027  | $746.00 Call        | $751.00 Call      | $125.00 |  $375.00 |  33.33% | Qualified                                  |
+| QQQ    | Bear Call |  1/8/2027  | $683.00 Call        | $688.00 Call      | $118.00 |  $382.00 |  30.89% | Qualified                                  |
+| GOOGL  | Bull Put  |  1/8/2027  | $265.00 Put         | $260.00 Put       |  $89.00 |  $411.00 |  21.65% | Qualified                                  |
+| NVDA   | Bear Call |  1/8/2027  | $150.00 Call        | $155.00 Call      |  $79.00 |  $421.00 |  18.76% | Qualified                                  |
+| MSFT   | Bear Call |  1/8/2027  | $505.00 Call        | $515.00 Call      | $157.00 |  $843.00 |  18.62% | Qualified                                  |
+| AMZN   | Bull Put  |  1/8/2027  | $240.00 Put         | $235.00 Put       |  $77.00 |  $423.00 |  18.20% | Qualified                                  |
+| AAPL   | Bear Call |  1/8/2027  | $370.00 Call        | $375.00 Call      |  $76.00 |  $424.00 |  17.92% | Qualified                                  |
+| TSLA   | No Trade  |    N/A     | N/A                 | N/A               |     N/A |      N/A |     N/A | No Trade - No Bear Call Meets Credit/Delta |
 | META   | No Trade  |    N/A     | N/A                 | N/A               |     N/A |      N/A |     N/A | No Trade - No Bull Put Meets Credit/Delta  |
-| AMZN   | No Trade  |    N/A     | N/A                 | N/A               |     N/A |      N/A |     N/A | No Trade - No Bull Put Meets Credit/Delta  |
 
 ## PMCC Candidates
 
-| Ticker | Price   | Below 52W High | Avg Weekly Move % | LEAPS to Buy                                      | Short Call to Sell                              | ROI % | Earnings | Score |
-| ------ | ------: | -------------: | ----------------: | ------------------------------------------------- | ----------------------------------------------- | ----: | :------: | ----: |
-| FTNT   | $171.75 |        -12.68% |             9.54% | 1/19/2029 $115.00C / Delta 0.85 / Cost $5,240.00  | 12/18/2026 $195.00C / Delta 0.15 / Prem $196.00 | 3.74% |   N/A    |    92 |
-| APO    | $123.48 |        -18.01% |             7.56% | 1/19/2029 $90.00C / Delta 0.86 / Cost $4,200.00   | 12/18/2026 $135.00C / Delta 0.13 / Prem $65.00  | 1.55% |   N/A    |    86 |
-| UAL    | $108.65 |        -21.68% |             9.23% | 1/19/2029 $75.00C / Delta 0.84 / Cost $5,040.00   | 12/18/2026 $120.00C / Delta 0.16 / Prem $70.00  | 1.39% |   1/19   |    83 |
-| UBER   |  $66.13 |        -28.69% |             7.01% | 1/19/2029 $45.00C / Delta 0.86 / Cost $3,005.00   | 12/18/2026 $71.00C / Delta 0.17 / Prem $41.00   | 1.36% |   N/A    |    78 |
-| AMZN   | $253.27 |        -11.80% |             6.76% | 1/19/2029 $180.00C / Delta 0.85 / Cost $11,281.00 | 12/18/2026 $272.50C / Delta 0.17 / Prem $146.00 | 1.29% |   N/A    |    83 |
-| DAL    |  $84.09 |        -11.61% |             7.38% | 1/19/2029 $60.00C / Delta 0.86 / Cost $3,424.00   | 12/18/2026 $91.00C / Delta 0.18 / Prem $44.00   | 1.29% |   1/12   |    83 |
-| FISV   |  $54.91 |        -22.00% |             7.99% | 1/19/2029 $35.00C / Delta 0.86 / Cost $2,600.00   | 12/18/2026 $60.00C / Delta 0.15 / Prem $33.00   | 1.27% |   N/A    |    78 |
-| XYZ    |  $78.34 |        -12.35% |             9.29% | 12/15/2028 $50.00C / Delta 0.86 / Cost $3,290.00  | 12/18/2026 $87.50C / Delta 0.15 / Prem $30.00   | 0.91% |   N/A    |    78 |
-| EXPE   | $259.37 |        -23.73% |             9.49% | 1/19/2029 $175.00C / Delta 0.85 / Cost $12,226.00 | 12/18/2026 $285.00C / Delta 0.14 / Prem $110.00 | 0.90% |   N/A    |    78 |
-| ETSY   |  $79.52 |        -18.73% |             9.85% | 1/19/2029 $55.00C / Delta 0.84 / Cost $3,846.50   | 12/18/2026 $92.50C / Delta 0.19 / Prem $25.00   | 0.65% |   N/A    |    74 |
+| Ticker | Price | Below 52W High | Avg Weekly Move % | LEAPS to Buy | Short Call to Sell | ROI % | Earnings | Score |
+| ------ | ----: | -------------: | ----------------: | ------------ | ------------------ | ----: | :------: | ----: |
+| None   |   N/A |            N/A |               N/A | N/A          | N/A                |   N/A |   N/A    |   N/A |
 
 
 ## Earnings this Week
 
-
 | Ticker | Earnings Date | Expected % Move |
 | ------ | ------------- | --------------: |
-| None   | N/A           |             N/A |
+| AVAV   | 12/8          |          14.02% |
+| ADBE   | 12/9          |           9.83% |
+| AVGO   | 12/9          |          10.85% |
+| PL     | 12/10         |          16.59% |
 
 
 ## Team Review
 
 **Best Balance**
-- Covered Call: `CLS` | price `$204.26` | avg weekly move `16.20%` | OTM strike `$237.50` | premium `$265.00` | ROI `1.30%`
-- Covered Call: `DUOL` | price `$166.59` | avg weekly move `12.38%` | OTM strike `$187.50` | premium `$167.00` | ROI `1.00%`
-- Covered Call: `FSLY` | price `$18.59` | avg weekly move `20.28%` | OTM strike `$22.50` | premium `$52.00` | ROI `2.80%`
+- Covered Call: `RBRK` | price `$118.42` | avg weekly move `13.16%` | OTM strike `$134.00` | premium `$160.00` | ROI `1.35%`
+- Covered Call: `RBRK` | price `$118.42` | avg weekly move `13.16%` | OTM strike `$134.00` | premium `$160.00` | ROI `1.35%`
+- Covered Call: `RIVN` | price `$11.63` | avg weekly move `12.36%` | OTM strike `$13.00` | premium `$20.00` | ROI `1.72%`
 
 Why: these are the strongest remaining candidates after the earnings-week exclusions, biased toward moderate ROI rather than the most aggressive premium.
 
 **Aggressive Premium**
-- None beyond the best-balance group.
+- Covered Call: `TER` | price `$220.32` | avg weekly move `14.51%` | OTM strike `$252.50` | premium `$1,453.00` | ROI `6.59%`
+- Covered Call: `W` | price `$92.73` | avg weekly move `12.29%` | OTM strike `$104.00` | premium `$118.00` | ROI `1.27%`
+- Covered Call: `CIFR` | price `$6.45` | avg weekly move `23.05%` | OTM strike `$8.00` | premium `$8.00` | ROI `1.24%`
 
