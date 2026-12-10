@@ -985,12 +985,20 @@ def expected_earnings_move_pct(
     return (straddle_price / price) * 100.0 if straddle_price > 0 else None
 
 
-def nearest_pmcc_short_call_expiration(today: date) -> date:
-    expirations = fridays_from(today, 6)
-    for expiration_date in expirations:
-        if 14 <= (expiration_date - today).days <= 21:
-            return expiration_date
-    return next((expiration_date for expiration_date in expirations if (expiration_date - today).days >= 14), expirations[-1])
+def nearest_pmcc_short_call_expiration(
+    today: date, api_key: str, api_secret: str
+) -> Optional[date]:
+    earliest = today + timedelta(days=14)
+    for friday in fridays_from(earliest, 4):
+        # Start with the regular weekly expiry, then check earlier sessions
+        # in that week when the exchange moves the expiry for a closure.
+        for offset in range(5):
+            expiration = friday - timedelta(days=offset)
+            if expiration < earliest:
+                break
+            if weekly_expiration_is_listed(expiration, api_key, api_secret, option_type="call"):
+                return expiration
+    return None
 
 
 def leap_expiration_candidates(today: date) -> List[date]:
@@ -1108,27 +1116,30 @@ def choose_pmcc_short_call(
     return parsed[0]["snapshot"]
 
 
+def weekly_expiration_is_listed(
+    expiration: date, api_key: str, api_secret: str, option_type: Optional[str] = None
+) -> bool:
+    # AAPL's chain anchors shared weekly expirations. SPY has daily expiries.
+    params = {
+        "expiration_date": expiration.isoformat(),
+        "feed": "indicative",
+        "root_symbol": "AAPL",
+        "limit": "1",
+    }
+    if option_type is not None:
+        params["type"] = option_type
+    payload = api_get("/v1beta1/options/snapshots/AAPL", api_key, api_secret, params)
+    return bool(payload.get("snapshots"))
+
+
 def nearest_credit_spread_expiration(today: date, api_key: str, api_secret: str) -> Optional[date]:
     expirations = fridays_from(today, 8)
     expirations.sort(key=lambda expiration_date: (abs((expiration_date - today).days - 30), expiration_date))
-    # AAPL's weekly chain anchors the shared expiration. Unlike SPY, it
-    # doesn't list options for every trading day.
     for friday in expirations:
         for expiration_date in (friday, friday - timedelta(days=1)):
             if expiration_date < today:
                 continue
-            payload = api_get(
-                "/v1beta1/options/snapshots/AAPL",
-                api_key,
-                api_secret,
-                {
-                    "expiration_date": expiration_date.isoformat(),
-                    "feed": "indicative",
-                    "root_symbol": "AAPL",
-                    "limit": "1",
-                },
-            )
-            if payload.get("snapshots"):
+            if weekly_expiration_is_listed(expiration_date, api_key, api_secret):
                 return expiration_date
     return None
 
@@ -2309,14 +2320,14 @@ def build_report(
                 "excluded_row": ExcludedTickerRow(symbol, latest_prices.get(symbol), earnings_date, "N/A", None, None),
             }
 
-    def run_symbol_batch(stage, index, batch, worker, worker_limit):
+    def run_symbol_batch(stage, index, batch, worker, worker_limit, context=None):
         def compute():
             with concurrent.futures.ThreadPoolExecutor(
                 max_workers=min(len(batch), worker_limit) or 1
             ) as executor:
                 return list(executor.map(worker, batch))
 
-        return checkpoints.run(stage, index, batch, compute) if checkpoints else compute()
+        return checkpoints.run(stage, index, batch, compute, context=context) if checkpoints else compute()
 
     if progress:
         progress("earnings_and_trend")
@@ -2458,9 +2469,18 @@ def build_report(
         if batch_pause_seconds > 0 and batch_index < len(extra_put_batches) - 1:
             time.sleep(batch_pause_seconds)
 
-    pmcc_short_expiration = nearest_pmcc_short_call_expiration(today)
+    pmcc_short_expiration = None
+    if not supplemental_cash_puts_only:
+        try:
+            pmcc_short_expiration = nearest_pmcc_short_call_expiration(today, api_key, api_secret)
+            if pmcc_short_expiration is None:
+                warnings.append("PMCC: no listed short-call expiration found.")
+        except Exception as exc:
+            warnings.append(f"PMCC short-call expiration lookup unavailable ({exc})")
 
     def build_pmcc_symbol(symbol: str) -> Optional[PmccRow]:
+        if pmcc_short_expiration is None:
+            return None
         price = latest_prices.get(symbol)
         pct_otm = pct_otm_by_symbol.get(symbol)
         high_52w = high_52w_by_symbol.get(symbol)
@@ -2537,12 +2557,15 @@ def build_report(
         ),
     )[:90]
 
-    if supplemental_cash_puts_only:
+    if pmcc_short_expiration is None:
         preliminary_pmcc_symbols = []
 
     pmcc_batches = batched_symbols(preliminary_pmcc_symbols)
     for batch_index, symbol_batch in enumerate(pmcc_batches):
-        for row in run_symbol_batch("pmcc", batch_index, symbol_batch, build_pmcc_symbol, 4):
+        for row in run_symbol_batch(
+            "pmcc", batch_index, symbol_batch, build_pmcc_symbol, 4,
+            context=pmcc_short_expiration.isoformat(),
+        ):
             if row is not None:
                 pmcc_rows.append(row)
         if len(pmcc_rows) >= 10:
@@ -2699,7 +2722,7 @@ def build_report(
         },
         "pmccCandidates": {
             "title": "PMCC Candidates",
-            "weeklyExpiration": display_expiration_with_year(pmcc_short_expiration),
+            "weeklyExpiration": display_expiration_with_year(pmcc_short_expiration) if pmcc_short_expiration else "N/A",
             "rows": [pmcc_row_to_dict(row) for row in pmcc_rows],
         },
         "creditSpreadCandidates": {

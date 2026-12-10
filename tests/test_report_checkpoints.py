@@ -6,6 +6,16 @@ from report_checkpoints import BatchCheckpoints
 
 
 class BatchCheckpointTests(unittest.TestCase):
+    def test_changed_pmcc_expiration_recomputes_batch(self):
+        stored = {}
+        args = (date(2026, 12, 10), "core", date(2026, 12, 11), stored.get,
+                stored.__setitem__, {})
+        BatchCheckpoints(*args).run("pmcc", 0, ["AAPL"], lambda: [None], context="2026-12-25")
+        resumed = BatchCheckpoints(*args).run(
+            "pmcc", 0, ["AAPL"], lambda: ["new chain"], context="2026-12-24",
+        )
+        self.assertEqual(resumed, ["new chain"])
+
     def test_retry_reuses_completed_batches_and_runs_missing_batches(self):
         stored = {}
         today = date(2026, 12, 7)

@@ -30,11 +30,13 @@ class BatchCheckpoints:
             return self.row_types[value["$row"]](**value["fields"])
         return value
 
-    def run(self, stage, index, symbols, compute):
+    def run(self, stage, index, symbols, compute, *, context=None):
         # Reuse one slot per weekday so storage stays bounded. The full date
         # and symbol list must match before a result is eligible for reuse.
         key = f"options-report/v1/{self.day.weekday()}/{self.phase}/{stage}/{index}.json"
         identity = [self.day.isoformat(), self.expiration.isoformat(), list(symbols)]
+        if context is not None:
+            identity.append(context)
         if self.enabled:
             raw = self.access(self.read, key)
             if raw:
