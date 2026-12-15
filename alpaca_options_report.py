@@ -24,7 +24,7 @@ REPORT2_INPUT_STOCKS = [
     "ACHR",
     "ADBE",
     "AFRM",
-    "AI",
+    "QNT",
     "ALAB",
     "AMAT",
     "AMBA",
