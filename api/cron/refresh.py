@@ -24,6 +24,17 @@ REPORT_HISTORY_PATH = "report_history.json"
 REPORT_HISTORY_BACKUP_PATH = "report_history_backup.json"
 MARKDOWN_REPORT_PATH = "options_report.md"
 CHICAGO_TZ = ZoneInfo("America/Chicago")
+SCAN_BUDGET_SECONDS = 210
+PUBLISH_START_LIMIT_SECONDS = 245
+
+
+class RefreshDeferred(Exception):
+    pass
+
+
+def require_refresh_time(deadline, checkpoints):
+    if checkpoints is not None and checkpoints.enabled and time.monotonic() >= deadline:
+        raise RefreshDeferred()
 
 
 def json_response(request: BaseHTTPRequestHandler, status: int, payload: dict) -> None:
@@ -247,7 +258,7 @@ def include_all_earnings_skips(snapshot: Dict[str, object]) -> None:
 
 def should_run_refresh(now_utc: datetime) -> bool:
     chicago_now = now_utc.astimezone(CHICAGO_TZ)
-    return chicago_now.weekday() < 5 and chicago_now.hour in {9, 10}
+    return chicago_now.weekday() < 5 and 9 <= chicago_now.hour <= 12
 
 
 def latest_report_is_current(report_text: Optional[str], report_date: date) -> bool:
@@ -263,6 +274,14 @@ def latest_report_is_current(report_text: Optional[str], report_date: date) -> b
         str(snapshot.get("reportDateIso") or "") == report_date.isoformat()
         and int(snapshot.get("includedCount") or 0) > 0
     )
+
+
+def scheduled_refresh_phase(report_text: Optional[str], report_date: date, chicago_hour: int) -> Optional[str]:
+    if not latest_report_is_current(report_text, report_date):
+        return "core"
+    if chicago_hour >= 10 and not json.loads(report_text).get("cashPutPricingRefreshedAt"):
+        return "cash_put_supplement"
+    return None
 
 
 def merge_cash_put_supplement(
@@ -477,20 +496,21 @@ def add_my_portfolio_puts(
     api_key: str,
     api_secret: str,
     expiration_override: Optional[date],
+    checkpoints=None,
 ) -> None:
     portfolio = snapshot.get("myPortfolio") if isinstance(snapshot.get("myPortfolio"), dict) else {}
     source_rows = portfolio.get("rows") if isinstance(portfolio.get("rows"), list) else []
     put_rows: List[Dict[str, object]] = []
     expirations: List[date] = []
 
-    for row in source_rows:
+    def build_put(row):
         try:
             symbol = str(row.get("ticker") or "")
             price = float(row.get("price") or 0.0)
             pct_otm = float(row.get("avgWeeklyMovePct") or 0.0) / 100.0
             trend = str(row.get("trend") or "N/A")
             if not symbol or price <= 0:
-                continue
+                return None
             put_row, put_expiration = report_module.build_row(
                 symbol,
                 price,
@@ -501,10 +521,22 @@ def add_my_portfolio_puts(
                 api_secret,
                 expiration_override,
             )
-            put_rows.append(report_module.option_row_to_dict(put_row))
-            expirations.append(put_expiration)
+            return report_module.option_row_to_dict(put_row), put_expiration
         except Exception:
-            continue
+            return None
+
+    for index, row in enumerate(source_rows):
+        if checkpoints:
+            [result] = checkpoints.run(
+                "portfolio_puts", index, [str(row.get("ticker") or "")],
+                lambda: [build_put(row)],
+            )
+        else:
+            result = build_put(row)
+        if result is not None:
+            put_row, expiration = result
+            put_rows.append(put_row)
+            expirations.append(expiration)
 
     position_value = portfolio_position_value(source_rows)
     total_premium = sum(float(row.get("premium") or 0.0) for row in put_rows)
@@ -526,6 +558,7 @@ def add_my_portfolio_puts(
 
 class handler(BaseHTTPRequestHandler):
     def do_GET(self):
+        started = time.monotonic()
         cron_secret = os.environ.get("CRON_SECRET")
         auth_header = self.headers.get("authorization")
         if cron_secret and auth_header != f"Bearer {cron_secret}":
@@ -542,7 +575,7 @@ class handler(BaseHTTPRequestHandler):
                 {
                     "ok": True,
                     "skipped": True,
-                    "reason": "Outside 9 AM America/Chicago refresh window.",
+                    "reason": "Outside the 9 AM–12 PM America/Chicago scheduled refresh hours.",
                     "currentChicagoTime": chicago_now.isoformat(),
                 },
             )
@@ -569,34 +602,27 @@ class handler(BaseHTTPRequestHandler):
 
         chicago_now = now_utc.astimezone(CHICAGO_TZ)
         today = chicago_now.date()
-        supplemental_cash_puts = False
+        phase = "core"
         current_snapshot: Optional[Dict[str, object]] = None
         if not force_refresh:
             try:
                 _, latest_text = fetch_repo_file(repository, LATEST_REPORT_PATH, branch, github_token)
-                if latest_report_is_current(latest_text, today):
-                    parsed_snapshot = json.loads(latest_text or "{}")
-                    if chicago_now.hour == 10 and isinstance(parsed_snapshot, dict):
-                        supplemental_cash_puts = True
-                        current_snapshot = parsed_snapshot
-                    else:
-                        json_response(
-                            self,
-                            200,
-                            {
-                                "ok": True,
-                                "skipped": True,
-                                "reason": "A valid report has already been published for today.",
-                                "reportDateIso": today.isoformat(),
-                            },
-                        )
-                        return
+                phase = scheduled_refresh_phase(latest_text, today, chicago_now.hour)
+                if phase is None:
+                    json_response(self, 200, {
+                        "ok": True, "skipped": True,
+                        "reason": "Today's scheduled report work is complete.",
+                        "reportDateIso": today.isoformat(),
+                    })
+                    return
+                if phase == "cash_put_supplement":
+                    current_snapshot = json.loads(latest_text)
             except Exception:
                 # A failed freshness check must not block the scheduled retry.
-                pass
+                phase = "core"
 
-        phase = "cash_put_supplement" if supplemental_cash_puts else "core"
-        started = last_stage_started = time.monotonic()
+        supplemental_cash_puts = phase == "cash_put_supplement"
+        last_stage_started = time.monotonic()
         stage = "setup"
 
         def log_progress(next_stage: str) -> None:
@@ -618,36 +644,42 @@ class handler(BaseHTTPRequestHandler):
             expiration_override = expiration_override_for_today(today)
             checkpoints = None if force_refresh else private_blob_checkpoints(
                 today, phase, expiration_override or report_module.fridays_from(today, 1)[0],
-                (report_module.ExcludedTickerRow, report_module.OptionRow, report_module.PmccRow),
+                (report_module.ExcludedTickerRow, report_module.OptionRow,
+                 report_module.PmccRow, report_module.CreditSpreadRow),
             )
-            markdown_report, html_report, snapshot = build_report(
-                api_key=api_key,
-                api_secret=api_secret,
-                symbols=[] if supplemental_cash_puts else options_report_stocks(),
-                report_title="Options Report",
-                expiration_override=expiration_override,
-                batch_size=10,
-                batch_pause_seconds=0.5,
-                enforce_min_price_filter=True,
-                include_cash_secured_put_extras=supplemental_cash_puts,
-                supplemental_cash_puts_only=supplemental_cash_puts,
-                progress=log_progress,
-                checkpoints=checkpoints,
-            )
-            log_progress("finalize_snapshot")
-            if supplemental_cash_puts:
-                if current_snapshot is None:
-                    raise RuntimeError("Cannot merge cash-put supplement without today's core report.")
-                snapshot = merge_cash_put_supplement(current_snapshot, snapshot)
-            else:
-                if int(snapshot.get("includedCount") or 0) == 0:
-                    raise RuntimeError(
-                        "Refusing to publish an empty report; preserving the last successful dashboard snapshot."
-                    )
-                snapshot["skippedTickers"] = skipped_tickers_from_html(html_report)
-                include_all_earnings_skips(snapshot)
-                add_my_portfolio_puts(snapshot, api_key, api_secret, expiration_override)
+            symbols = [] if supplemental_cash_puts else options_report_stocks()
+            if checkpoints:
+                checkpoints.before_compute = lambda: require_refresh_time(started + SCAN_BUDGET_SECONDS, checkpoints)
 
+            def prepare_snapshot():
+                markdown, html, candidate = build_report(
+                    api_key=api_key, api_secret=api_secret, symbols=symbols,
+                    report_title="Options Report", expiration_override=expiration_override,
+                    batch_size=10, batch_pause_seconds=0.5, enforce_min_price_filter=True,
+                    include_cash_secured_put_extras=supplemental_cash_puts,
+                    supplemental_cash_puts_only=supplemental_cash_puts,
+                    progress=log_progress, checkpoints=checkpoints,
+                )
+                log_progress("finalize_snapshot")
+                if supplemental_cash_puts:
+                    if current_snapshot is None:
+                        raise RuntimeError("Cannot merge cash-put supplement without today's core report.")
+                    candidate = merge_cash_put_supplement(current_snapshot, candidate)
+                else:
+                    if int(candidate.get("includedCount") or 0) == 0:
+                        raise RuntimeError("Refusing to publish an empty report.")
+                    candidate["skippedTickers"] = skipped_tickers_from_html(html)
+                    include_all_earnings_skips(candidate)
+                    add_my_portfolio_puts(candidate, api_key, api_secret, expiration_override, checkpoints)
+                return [(markdown, candidate)]
+
+            prepared = checkpoints.run(
+                "prepared_report", 0, ["snapshot"], prepare_snapshot,
+                context=[symbols, current_snapshot.get("generatedAt") if current_snapshot else None],
+            ) if checkpoints else prepare_snapshot()
+            [(markdown_report, snapshot)] = prepared
+
+            require_refresh_time(started + PUBLISH_START_LIMIT_SECONDS, checkpoints)
             log_progress("read_report_history")
             latest_sha, _ = fetch_repo_file(repository, LATEST_REPORT_PATH, branch, github_token)
             history_sha, history_text = fetch_repo_file(repository, REPORT_HISTORY_PATH, branch, github_token)
@@ -665,16 +697,8 @@ class handler(BaseHTTPRequestHandler):
 
             report_date = str(snapshot.get("reportDate") or "")
             expiration = str(snapshot.get("expiration") or "")
+            require_refresh_time(started + PUBLISH_START_LIMIT_SECONDS, checkpoints)
             log_progress("publish")
-            update_repo_file(
-                repository,
-                branch,
-                LATEST_REPORT_PATH,
-                latest_json,
-                latest_sha,
-                github_token,
-                f"Refresh options report snapshot for {report_date}",
-            )
             update_repo_file(
                 repository,
                 branch,
@@ -703,7 +727,19 @@ class handler(BaseHTTPRequestHandler):
                     github_token,
                     f"Refresh options report markdown for {report_date}",
                 )
+            # Write the freshness marker last so a partial publish remains retryable.
+            update_repo_file(
+                repository, branch, LATEST_REPORT_PATH, latest_json, latest_sha,
+                github_token, f"Refresh options report snapshot for {report_date}",
+            )
             log_progress("complete")
+        except RefreshDeferred:
+            log_progress("deferred")
+            json_response(self, 202, {
+                "ok": True, "deferred": True, "phase": phase, "reportDateIso": today.isoformat(),
+                "reason": "Time budget reached. The next scheduled invocation can resume saved work.",
+            })
+            return
         except Exception as exc:
             log_progress("failed")
             json_response(self, 500, {"error": str(exc)})

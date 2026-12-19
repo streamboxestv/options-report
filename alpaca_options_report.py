@@ -2621,11 +2621,10 @@ def build_report(
             return credit_spread_status_row(symbol, latest_prices.get(symbol), f"No Trade - {exc}")
 
     if not supplemental_cash_puts_only:
-        max_workers = min(len(CREDIT_SPREAD_SYMBOLS), 4) or 1
-        with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
-            futures = [executor.submit(build_credit_spread_symbol, symbol) for symbol in CREDIT_SPREAD_SYMBOLS]
-            for future in concurrent.futures.as_completed(futures):
-                credit_spread_rows.append(future.result())
+        credit_spread_rows = run_symbol_batch(
+            "credit_spreads", 0, CREDIT_SPREAD_SYMBOLS, build_credit_spread_symbol, 4,
+            context=credit_spread_expiration.isoformat() if credit_spread_expiration else None,
+        )
 
         credit_spread_rows = sorted_credit_spread_rows(credit_spread_rows)
 
@@ -2646,16 +2645,12 @@ def build_report(
             return None
 
     if portfolio_tickers:
-        max_workers = min(len(portfolio_tickers), 4) or 1
-        with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
-            futures = [executor.submit(build_portfolio_symbol, symbol) for symbol in portfolio_tickers]
-            for future in concurrent.futures.as_completed(futures):
-                result = future.result()
-                if result is None:
-                    continue
-                symbol, portfolio_row, portfolio_expiration = result
-                portfolio_rows.append(portfolio_row)
-                portfolio_expirations[symbol] = portfolio_expiration
+        for result in run_symbol_batch("portfolio_calls", 0, portfolio_tickers, build_portfolio_symbol, 4):
+            if result is None:
+                continue
+            symbol, portfolio_row, portfolio_expiration = result
+            portfolio_rows.append(portfolio_row)
+            portfolio_expirations[symbol] = portfolio_expiration
 
     portfolio_rows.sort(key=lambda row: row.last_price or 0.0, reverse=True)
 

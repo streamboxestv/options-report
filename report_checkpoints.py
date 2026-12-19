@@ -14,6 +14,7 @@ class BatchCheckpoints:
         self.row_types = row_types
         self.enabled = True
         self.reused = 0
+        self.before_compute = None
 
     def encode(self, value):
         if isinstance(value, date):
@@ -50,6 +51,8 @@ class BatchCheckpoints:
                 except (TypeError, ValueError, KeyError):
                     pass
 
+        if self.before_compute:
+            self.before_compute()
         rows = compute()
         if self.enabled:
             raw = json.dumps({"identity": identity, "rows": rows}, default=self.encode).encode()
