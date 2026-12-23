@@ -45,7 +45,8 @@ class RefreshRecoveryTests(unittest.TestCase):
              patch.object(refresh, "fetch_repo_file", return_value=(None, None)), \
              patch.object(refresh, "add_my_portfolio_puts"), \
              patch.object(refresh, "include_all_earnings_skips"), \
-             patch.object(refresh, "update_repo_file") as publish, \
+             patch.object(refresh, "github_publish_base", return_value=("head", "tree")), \
+             patch.object(refresh, "publish_report") as publish, \
              patch.object(refresh, "json_response") as respond, \
              patch.object(refresh, "build_report", side_effect=scan) as build:
             now.now.return_value = datetime(2026, 12, 18, 16, tzinfo=timezone.utc)
@@ -58,7 +59,22 @@ class RefreshRecoveryTests(unittest.TestCase):
             refresh.handler.do_GET(request)
             self.assertEqual(respond.call_args.args[1], 200)
             build.assert_called_once()
-            self.assertEqual(publish.call_args.args[2], refresh.LATEST_REPORT_PATH)
+            self.assertIn(refresh.LATEST_REPORT_PATH, publish.call_args.args[5])
+
+    def test_publish_updates_branch_only_after_complete_commit(self):
+        with patch.object(refresh, "github_request", side_effect=[
+            {"sha": "updated-tree"}, {"sha": "commit"}, {},
+        ]) as request:
+            refresh.publish_report(
+                "owner/repo", "main", "token", "head", "tree",
+                {"latest_report.json": "latest", "report_history.json": "history"},
+                "Publish report", lambda: None,
+            )
+        tree, commit, ref = request.call_args_list
+        self.assertEqual({item["path"] for item in tree.kwargs["payload"]["tree"]},
+                         {"latest_report.json", "report_history.json"})
+        self.assertEqual(commit.kwargs["payload"]["parents"], ["head"])
+        self.assertEqual(ref.kwargs["payload"], {"sha": "commit", "force": False})
 
     def test_later_invocation_only_runs_unfinished_work(self):
         today = date(2026, 12, 18)
