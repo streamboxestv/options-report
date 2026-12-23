@@ -96,23 +96,32 @@ def fetch_repo_file(repository: str, path: str, branch: str, token: str) -> Tupl
     return payload.get("sha"), decoded
 
 
-def update_repo_file(
-    repository: str,
-    branch: str,
-    path: str,
-    content: str,
-    sha: Optional[str],
-    token: str,
-    message: str,
-) -> None:
-    payload = {
+def github_publish_base(repository: str, branch: str, token: str) -> Tuple[str, str]:
+    git_path = f"/repos/{repository}/git"
+    head = github_request(f"{git_path}/ref/heads/{branch}", token)["object"]["sha"]
+    tree = github_request(f"{git_path}/commits/{head}", token)["tree"]["sha"]
+    return head, tree
+
+
+def publish_report(repository, branch, token, head, tree, files, message, before_publish):
+    git_path = f"/repos/{repository}/git"
+    updated_tree = github_request(f"{git_path}/trees", token, method="POST", payload={
+        "base_tree": tree,
+        "tree": [
+            {"path": path, "mode": "100644", "type": "blob", "content": content}
+            for path, content in files.items()
+        ],
+    })
+    commit = github_request(f"{git_path}/commits", token, method="POST", payload={
         "message": message,
-        "content": base64.b64encode(content.encode("utf-8")).decode("ascii"),
-        "branch": branch,
-    }
-    if sha:
-        payload["sha"] = sha
-    github_request(f"/repos/{repository}/contents/{path}", token, method="PUT", payload=payload)
+        "tree": updated_tree["sha"],
+        "parents": [head],
+    })
+    before_publish()
+    github_request(f"{git_path}/refs/heads/{branch}", token, method="PATCH", payload={
+        "sha": commit["sha"],
+        "force": False,
+    })
 
 
 def merge_history(existing_history: List[Dict[str, object]], snapshot: Dict[str, object]) -> List[Dict[str, object]]:
@@ -681,56 +690,39 @@ class handler(BaseHTTPRequestHandler):
 
             require_refresh_time(started + PUBLISH_START_LIMIT_SECONDS, checkpoints)
             log_progress("read_report_history")
-            latest_sha, _ = fetch_repo_file(repository, LATEST_REPORT_PATH, branch, github_token)
-            history_sha, history_text = fetch_repo_file(repository, REPORT_HISTORY_PATH, branch, github_token)
-            history_backup_sha, history_backup_text = fetch_repo_file(repository, REPORT_HISTORY_BACKUP_PATH, branch, github_token)
-            markdown_sha, _ = fetch_repo_file(repository, MARKDOWN_REPORT_PATH, branch, github_token)
-
-            existing_history = choose_history_base(
+            head, tree = github_publish_base(repository, branch, github_token)
+            if not force_refresh:
+                _, latest_text = fetch_repo_file(repository, LATEST_REPORT_PATH, head, github_token)
+                if scheduled_refresh_phase(latest_text, today, chicago_now.hour) != phase:
+                    json_response(self, 200, {
+                        "ok": True, "skipped": True,
+                        "reason": "Another invocation finished this phase.",
+                        "reportDateIso": today.isoformat(),
+                    })
+                    return
+            _, history_text = fetch_repo_file(repository, REPORT_HISTORY_PATH, head, github_token)
+            _, history_backup_text = fetch_repo_file(repository, REPORT_HISTORY_BACKUP_PATH, head, github_token)
+            history = choose_history_base(
                 parse_history_payload(history_text),
                 parse_history_payload(history_backup_text),
             )
-
-            merged_history = merge_history(existing_history, snapshot)
-            latest_json = json.dumps(snapshot, indent=2) + "\n"
-            history_json = json.dumps(merged_history, indent=2) + "\n"
+            history_json = json.dumps(merge_history(history, snapshot), indent=2) + "\n"
+            files = {
+                LATEST_REPORT_PATH: json.dumps(snapshot, indent=2) + "\n",
+                REPORT_HISTORY_PATH: history_json,
+                REPORT_HISTORY_BACKUP_PATH: history_json,
+            }
+            if not supplemental_cash_puts:
+                files[MARKDOWN_REPORT_PATH] = markdown_report
 
             report_date = str(snapshot.get("reportDate") or "")
             expiration = str(snapshot.get("expiration") or "")
             require_refresh_time(started + PUBLISH_START_LIMIT_SECONDS, checkpoints)
             log_progress("publish")
-            update_repo_file(
-                repository,
-                branch,
-                REPORT_HISTORY_PATH,
-                history_json,
-                history_sha,
-                github_token,
-                f"Update options report history for {report_date}",
-            )
-            update_repo_file(
-                repository,
-                branch,
-                REPORT_HISTORY_BACKUP_PATH,
-                history_json,
-                history_backup_sha,
-                github_token,
-                f"Back up options report history for {report_date}",
-            )
-            if not supplemental_cash_puts:
-                update_repo_file(
-                    repository,
-                    branch,
-                    MARKDOWN_REPORT_PATH,
-                    markdown_report,
-                    markdown_sha,
-                    github_token,
-                    f"Refresh options report markdown for {report_date}",
-                )
-            # Write the freshness marker last so a partial publish remains retryable.
-            update_repo_file(
-                repository, branch, LATEST_REPORT_PATH, latest_json, latest_sha,
-                github_token, f"Refresh options report snapshot for {report_date}",
+            publish_report(
+                repository, branch, github_token, head, tree, files,
+                f"Publish options report for {report_date}",
+                lambda: require_refresh_time(started + PUBLISH_START_LIMIT_SECONDS, checkpoints),
             )
             log_progress("complete")
         except RefreshDeferred:
