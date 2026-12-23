@@ -413,52 +413,52 @@ def api_get(path: str, api_key: str, api_secret: str, params: Optional[Dict[str,
     raise RuntimeError(f"Failed request for {path}: {last_error}")
 
 
-def http_get_text(url: str) -> str:
+def http_get_text(url: str, *, timeout: float = 30, attempts: int = 4) -> str:
     headers = {
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         "User-Agent": "Mozilla/5.0",
     }
     last_error: Optional[Exception] = None
-    for attempt in range(4):
+    for attempt in range(attempts):
         req = urllib.request.Request(url, headers=headers)
         try:
-            with urllib.request.urlopen(req, timeout=30) as response:
+            with urllib.request.urlopen(req, timeout=timeout) as response:
                 return response.read().decode("utf-8", errors="ignore")
         except urllib.error.HTTPError as exc:
-            if exc.code in {429, 500, 502, 503, 504} and attempt < 3:
+            if exc.code in {429, 500, 502, 503, 504} and attempt + 1 < attempts:
                 time.sleep(1 + attempt)
                 last_error = exc
                 continue
             raise RuntimeError(f"HTTP {exc.code} for {url}") from exc
         except urllib.error.URLError as exc:
             last_error = exc
-            if attempt < 3:
+            if attempt + 1 < attempts:
                 time.sleep(1 + attempt)
                 continue
             raise RuntimeError(f"Network error for {url}: {exc}") from exc
     raise RuntimeError(f"Failed request for {url}: {last_error}")
 
 
-def http_get_json(url: str, headers: Optional[Dict[str, str]] = None) -> Dict:
+def http_get_json(url: str, headers: Optional[Dict[str, str]] = None, *, timeout: float = 30, attempts: int = 4) -> Dict:
     request_headers = headers or {
         "Accept": "application/json",
         "User-Agent": "Mozilla/5.0",
     }
     last_error: Optional[Exception] = None
-    for attempt in range(4):
+    for attempt in range(attempts):
         req = urllib.request.Request(url, headers=request_headers)
         try:
-            with urllib.request.urlopen(req, timeout=30) as response:
+            with urllib.request.urlopen(req, timeout=timeout) as response:
                 return json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
-            if exc.code in {429, 500, 502, 503, 504} and attempt < 3:
+            if exc.code in {429, 500, 502, 503, 504} and attempt + 1 < attempts:
                 time.sleep(1 + attempt)
                 last_error = exc
                 continue
             raise RuntimeError(f"HTTP {exc.code} for {url}") from exc
         except urllib.error.URLError as exc:
             last_error = exc
-            if attempt < 3:
+            if attempt + 1 < attempts:
                 time.sleep(1 + attempt)
                 continue
             raise RuntimeError(f"Network error for {url}: {exc}") from exc
@@ -2166,7 +2166,8 @@ def build_report(
     earnings_cache_lock = threading.Lock()
     nasdaq_earnings_cache: Dict[date, List[str]] = {}
     nasdaq_earnings_cache_lock = threading.Lock()
-    nasdaq_warning_logged = False
+    nasdaq_unavailable = False
+    nasdaq_deadline = None
 
     pct_otm_by_symbol = {}
     high_52w_by_symbol: Dict[str, float] = {}
@@ -2182,7 +2183,7 @@ def build_report(
         return [items[i:i + batch_size] for i in range(0, len(items), batch_size)]
 
     def get_nasdaq_earnings_symbols(day_value: date) -> List[str]:
-        nonlocal nasdaq_warning_logged
+        nonlocal nasdaq_unavailable, nasdaq_deadline
         # Keep each backup-calendar date to one request even when many ticker
         # workers reach the fallback at the same time.
         with nasdaq_earnings_cache_lock:
@@ -2190,15 +2191,25 @@ def build_report(
             if cached_symbols is not None:
                 return cached_symbols
 
+            if nasdaq_unavailable:
+                return []
+            now = time.monotonic()
+            if nasdaq_deadline is None:
+                nasdaq_deadline = now + 20
+            remaining = nasdaq_deadline - now
+            if remaining <= 0:
+                nasdaq_unavailable = True
+                warnings.append("Nasdaq earnings backup reached its lookup time budget.")
+                return []
+
             url = NASDAQ_EARNINGS_CALENDAR_URL + "?" + urllib.parse.urlencode({"date": day_value.isoformat()})
             try:
-                payload = http_get_json(url, NASDAQ_EARNINGS_HEADERS)
+                payload = http_get_json(url, NASDAQ_EARNINGS_HEADERS, timeout=min(3, remaining), attempts=1)
                 symbols_for_day = parse_nasdaq_earnings_symbols(payload)
             except Exception as exc:
                 symbols_for_day = []
-                if not nasdaq_warning_logged:
-                    warnings.append(f"Nasdaq earnings backup unavailable ({exc})")
-                    nasdaq_warning_logged = True
+                nasdaq_unavailable = True
+                warnings.append(f"Nasdaq earnings backup unavailable ({exc})")
 
             nasdaq_earnings_cache[day_value] = symbols_for_day
             return symbols_for_day
@@ -2228,7 +2239,7 @@ def build_report(
 
         url = f"{STOCK_ANALYSIS_BASE_URL}/{symbol.lower()}/statistics/"
         try:
-            html = http_get_text(url)
+            html = http_get_text(url, timeout=4, attempts=1)
         except Exception as exc:
             warnings.append(f"{symbol}: earnings lookup unavailable ({exc})")
             nasdaq_earnings_date = get_nasdaq_earnings_date(symbol)
