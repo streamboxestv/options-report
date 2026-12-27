@@ -1,6 +1,7 @@
 const state = {
   snapshots: [],
   selectedDateIso: null,
+  portfolioTickers: [],
 };
 
 function byId(id) {
@@ -149,7 +150,7 @@ function renderTable(targetId, columns, rows, emptyMessage = "None") {
   table.innerHTML = `${headerHtml}<tbody>${bodyRows}</tbody>`;
 }
 
-function renderPortfolioTable(targetId, portfolio, strikeLabel, earningsTickers = new Set()) {
+function renderPortfolioTable(targetId, portfolio, strikeLabel, earningsTickers = new Set(), unavailableRows = []) {
   const sortedRows = [...(portfolio?.rows || [])].sort(
     (left, right) => (right.premium || 0) - (left.premium || 0),
   );
@@ -164,6 +165,7 @@ function renderPortfolioTable(targetId, portfolio, strikeLabel, earningsTickers 
     ],
     [
       ...sortedRows,
+      ...unavailableRows,
       {
         ticker: "Total",
         priceText: portfolioPositionValueText(portfolio),
@@ -173,6 +175,25 @@ function renderPortfolioTable(targetId, portfolio, strikeLabel, earningsTickers 
       },
     ],
   );
+}
+
+function unavailablePortfolioRows(snapshot, portfolio) {
+  if (snapshot !== state.snapshots[0] || isArchivePlaceholder(snapshot)) {
+    return [];
+  }
+  const shown = new Set((portfolio?.rows || []).map((row) => row.ticker));
+  const reasons = new Map((snapshot.skippedTickers || []).map(({ ticker, reason }) => [ticker, reason]));
+  return state.portfolioTickers.filter((ticker) => !shown.has(ticker)).map((ticker) => {
+    const reason = String(reasons.get(ticker) || "");
+    const detail = reason.startsWith(`${ticker}:`) ? reason.slice(ticker.length + 1).trim() : reason;
+    return {
+      ticker,
+      priceText: "N/A",
+      avgWeeklyMovePctText: "N/A",
+      strikeText: detail || "Unavailable in this report",
+      premiumText: "N/A",
+    };
+  });
 }
 
 function renderTradeLeg(value) {
@@ -291,8 +312,8 @@ function renderDashboard() {
   const statsHtml = [
     statCard("Report Date", snapshot.reportDate, `Expiration ${snapshot.expiration || "N/A"}`),
     statCard("Universe Included", String(snapshot.includedCount ?? 0), skippedTickersDetail(snapshot)),
-    statCard("Covered Call Premium", snapshot.myPortfolio?.totalPremiumText || "$0.00", `${snapshot.myPortfolio?.rows?.length || 0} portfolio names`),
-    statCard("Cash Puts Premium", snapshot.myPortfolioPuts?.totalPremiumText || "$0.00", `${snapshot.myPortfolioPuts?.rows?.length || 0} portfolio names`),
+    statCard("Covered Call Premium", snapshot.myPortfolio?.totalPremiumText || "$0.00", `${snapshot.myPortfolio?.rows?.length || 0} priced positions`),
+    statCard("Cash Puts Premium", snapshot.myPortfolioPuts?.totalPremiumText || "$0.00", `${snapshot.myPortfolioPuts?.rows?.length || 0} priced positions`),
   ].join("");
   byId("stats-grid").innerHTML = statsHtml;
 
@@ -302,8 +323,10 @@ function renderDashboard() {
   byId("puts-expiration").textContent = `Expiration ${snapshot.cashSecuredPuts?.expiration || "N/A"}`;
   byId("credit-spreads-expiration").textContent = `Target expiration ${snapshot.creditSpreadCandidates?.expiration || "N/A"}`;
   const earningsTickers = earningsTickerSet(snapshot);
-  renderPortfolioTable("portfolio-table", snapshot.myPortfolio, "Covered Call Strike", earningsTickers);
-  renderPortfolioTable("portfolio-put-table", snapshot.myPortfolioPuts, "Cash Put Strike", earningsTickers);
+  renderPortfolioTable("portfolio-table", snapshot.myPortfolio, "Covered Call Strike", earningsTickers,
+    unavailablePortfolioRows(snapshot, snapshot.myPortfolio));
+  renderPortfolioTable("portfolio-put-table", snapshot.myPortfolioPuts, "Cash Put Strike", earningsTickers,
+    unavailablePortfolioRows(snapshot, snapshot.myPortfolioPuts));
 
   const optionColumns = [
     { key: "ticker", label: "Ticker", render: (row) => `<span class="ticker">${escapeHtml(row.ticker)}</span>` },
@@ -392,6 +415,10 @@ function renderDashboard() {
 
 async function loadDashboard() {
   try {
+    const roster = fetch("/my_portfolio_report.txt", { cache: "no-store" })
+      .then((response) => response.ok ? response.text() : "")
+      .then((body) => [...new Set(body.split(/\s+/).filter((ticker) => /^[A-Z][A-Z0-9.-]*$/.test(ticker)))])
+      .catch(() => []);
     let latest;
     let history;
     try {
@@ -405,6 +432,7 @@ async function loadDashboard() {
         fetchJson("/report_history.json").then((rows) => ({ snapshots: rows })),
       ]);
     }
+    state.portfolioTickers = await roster;
     state.snapshots = dedupeSnapshots([latest, ...(history.snapshots || [])]);
     state.selectedDateIso = snapshotDateIso(state.snapshots[0]);
     renderDashboard();
