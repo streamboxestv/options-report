@@ -500,69 +500,14 @@ def portfolio_position_value(rows: List[Dict[str, object]]) -> float:
     return sum(float(row.get("price") or 0.0) * 100.0 for row in rows)
 
 
-def add_my_portfolio_puts(
-    snapshot: Dict[str, object],
-    api_key: str,
-    api_secret: str,
-    expiration_override: Optional[date],
-    checkpoints=None,
-) -> None:
-    portfolio = snapshot.get("myPortfolio") if isinstance(snapshot.get("myPortfolio"), dict) else {}
-    source_rows = portfolio.get("rows") if isinstance(portfolio.get("rows"), list) else []
-    put_rows: List[Dict[str, object]] = []
-    expirations: List[date] = []
-
-    def build_put(row):
-        try:
-            symbol = str(row.get("ticker") or "")
-            price = float(row.get("price") or 0.0)
-            pct_otm = float(row.get("avgWeeklyMovePct") or 0.0) / 100.0
-            trend = str(row.get("trend") or "N/A")
-            if not symbol or price <= 0:
-                return None
-            put_row, put_expiration = report_module.build_row(
-                symbol,
-                price,
-                trend,
-                pct_otm,
-                "put",
-                api_key,
-                api_secret,
-                expiration_override,
-            )
-            return report_module.option_row_to_dict(put_row), put_expiration
-        except Exception:
-            return None
-
-    for index, row in enumerate(source_rows):
-        if checkpoints:
-            [result] = checkpoints.run(
-                "portfolio_puts", index, [str(row.get("ticker") or "")],
-                lambda: [build_put(row)],
-            )
-        else:
-            result = build_put(row)
-        if result is not None:
-            put_row, expiration = result
-            put_rows.append(put_row)
-            expirations.append(expiration)
-
-    position_value = portfolio_position_value(source_rows)
-    total_premium = sum(float(row.get("premium") or 0.0) for row in put_rows)
-    expiration_label = report_module.display_expiration(expiration_override or min(expirations)) if expirations else str(portfolio.get("expiration") or "N/A")
-
+def set_portfolio_position_value(snapshot: Dict[str, object]) -> None:
+    portfolio = snapshot.get("myPortfolio")
+    if not isinstance(portfolio, dict):
+        return
+    rows = portfolio.get("rows")
+    position_value = portfolio_position_value(rows if isinstance(rows, list) else [])
     portfolio["totalPositionValue"] = position_value
     portfolio["totalPositionValueText"] = report_module.format_money(position_value)
-    snapshot["myPortfolio"] = portfolio
-    snapshot["myPortfolioPuts"] = {
-        "title": "My Portfolio Cash Secured Puts",
-        "expiration": expiration_label,
-        "rows": put_rows,
-        "totalPositionValue": position_value,
-        "totalPositionValueText": report_module.format_money(position_value),
-        "totalPremium": total_premium,
-        "totalPremiumText": report_module.format_money(total_premium),
-    }
 
 
 class handler(BaseHTTPRequestHandler):
@@ -679,7 +624,8 @@ class handler(BaseHTTPRequestHandler):
                         raise RuntimeError("Refusing to publish an empty report.")
                     candidate["skippedTickers"] = skipped_tickers_from_html(html)
                     include_all_earnings_skips(candidate)
-                    add_my_portfolio_puts(candidate, api_key, api_secret, expiration_override, checkpoints)
+                    set_portfolio_position_value(candidate)
+                candidate.pop("myPortfolioPuts", None)
                 return [(markdown, candidate)]
 
             prepared = checkpoints.run(

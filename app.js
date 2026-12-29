@@ -313,20 +313,16 @@ function renderDashboard() {
     statCard("Report Date", snapshot.reportDate, `Expiration ${snapshot.expiration || "N/A"}`),
     statCard("Universe Included", String(snapshot.includedCount ?? 0), skippedTickersDetail(snapshot)),
     statCard("Covered Call Premium", snapshot.myPortfolio?.totalPremiumText || "$0.00", `${snapshot.myPortfolio?.rows?.length || 0} priced positions`),
-    statCard("Cash Puts Premium", snapshot.myPortfolioPuts?.totalPremiumText || "$0.00", `${snapshot.myPortfolioPuts?.rows?.length || 0} priced positions`),
   ].join("");
   byId("stats-grid").innerHTML = statsHtml;
 
   byId("portfolio-expiration").textContent = `Expiration ${snapshot.myPortfolio?.expiration || "N/A"}`;
-  byId("portfolio-put-expiration").textContent = `Expiration ${snapshot.myPortfolioPuts?.expiration || snapshot.myPortfolio?.expiration || "N/A"}`;
   byId("covered-expiration").textContent = `Expiration ${snapshot.coveredCalls?.expiration || "N/A"}`;
   byId("puts-expiration").textContent = `Expiration ${snapshot.cashSecuredPuts?.expiration || "N/A"}`;
   byId("credit-spreads-expiration").textContent = `Target expiration ${snapshot.creditSpreadCandidates?.expiration || "N/A"}`;
   const earningsTickers = earningsTickerSet(snapshot);
   renderPortfolioTable("portfolio-table", snapshot.myPortfolio, "Covered Call Strike", earningsTickers,
     unavailablePortfolioRows(snapshot, snapshot.myPortfolio));
-  renderPortfolioTable("portfolio-put-table", snapshot.myPortfolioPuts, "Cash Put Strike", earningsTickers,
-    unavailablePortfolioRows(snapshot, snapshot.myPortfolioPuts));
 
   const optionColumns = [
     { key: "ticker", label: "Ticker", render: (row) => `<span class="ticker">${escapeHtml(row.ticker)}</span>` },
